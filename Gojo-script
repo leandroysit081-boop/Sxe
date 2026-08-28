@@ -1,0 +1,1004 @@
+--==============================================================--
+--                     🔵 GOJO SCRIPT 🔵
+--              ROBLOX STUDIO TESTING / ADMIN UI
+--==============================================================--
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Studio-only safety gate
+local STUDIO_ONLY = RunService:IsStudio()
+
+--==============================================================--
+-- CONFIG
+--==============================================================--
+
+local MIN_FOV = 70
+local MAX_FOV = 200
+local FOV = 120
+
+local NORMAL_SPEED = 16
+local BOOST_SPEED = 32
+
+local NORMAL_JUMP = 50
+local BOOST_JUMP = 100
+
+--==============================================================--
+-- STATE
+--==============================================================--
+
+local Character
+local Humanoid
+local RootPart
+
+local AimEnabled = false
+local TargetPlayers = true
+local TargetNPCs = true
+local TeamCheck = true
+
+local AimMode = "Medium"
+local CurrentTarget = nil
+
+local PlayerHitboxes = true
+local NPCHitboxes = true
+
+local SpeedEnabled = false
+local JumpEnabled = false
+
+local Kills = 0
+local Killstreak = 0
+
+local FPSCounter = false
+local FPS = 0
+
+--==============================================================--
+-- COLORS
+--==============================================================--
+
+local C = {
+	Background = Color3.fromRGB(12,12,18),
+	Sidebar = Color3.fromRGB(18,18,27),
+	Card = Color3.fromRGB(27,27,38),
+	Hover = Color3.fromRGB(42,42,55),
+
+	White = Color3.fromRGB(245,245,250),
+	Muted = Color3.fromRGB(150,150,165),
+
+	Blue = Color3.fromRGB(80,155,255),
+	BlueDark = Color3.fromRGB(40,65,100),
+
+	Green = Color3.fromRGB(80,220,130),
+	Orange = Color3.fromRGB(255,170,70),
+	Red = Color3.fromRGB(240,90,90)
+}
+
+--==============================================================--
+-- CHARACTER
+--==============================================================--
+
+local function SetupCharacter(char)
+
+	Character = char
+	Humanoid = char:WaitForChild("Humanoid")
+	RootPart = char:WaitForChild("HumanoidRootPart")
+
+	Humanoid.WalkSpeed =
+		SpeedEnabled and BOOST_SPEED or NORMAL_SPEED
+
+	Humanoid.UseJumpPower = true
+
+	Humanoid.JumpPower =
+		JumpEnabled and BOOST_JUMP or NORMAL_JUMP
+end
+
+if LocalPlayer.Character then
+	SetupCharacter(LocalPlayer.Character)
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+	SetupCharacter(char)
+	Killstreak = 0
+end)
+
+--==============================================================--
+-- GUI
+--==============================================================--
+
+local Gui = Instance.new("ScreenGui")
+Gui.Name = "GojoScript"
+Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+Gui.DisplayOrder = 100
+Gui.Parent = PlayerGui
+
+--==============================================================--
+-- HELPERS
+--==============================================================--
+
+local function Corner(object, radius)
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0,radius)
+	c.Parent = object
+
+	return c
+end
+
+local function Stroke(object, color, thickness)
+
+	local s = Instance.new("UIStroke")
+	s.Color = color
+	s.Thickness = thickness or 1
+	s.Transparency = 0.15
+	s.Parent = object
+
+	return s
+end
+
+local function Draggable(frame, handle)
+
+	handle = handle or frame
+
+	local dragging = false
+	local dragStart
+	local startPosition
+
+	handle.InputBegan:Connect(function(input)
+
+		if input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch then
+
+			dragging = true
+			dragStart = input.Position
+			startPosition = frame.Position
+
+			input.Changed:Connect(function()
+
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+				end
+
+			end)
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+
+		if not dragging then
+			return
+		end
+
+		if input.UserInputType == Enum.UserInputType.MouseMovement
+			or input.UserInputType == Enum.UserInputType.Touch then
+
+			local delta = input.Position - dragStart
+
+			frame.Position = UDim2.new(
+				startPosition.X.Scale,
+				startPosition.X.Offset + delta.X,
+				startPosition.Y.Scale,
+				startPosition.Y.Offset + delta.Y
+			)
+		end
+	end)
+end
+
+--==============================================================--
+-- MAIN WINDOW
+--==============================================================--
+
+local Main = Instance.new("Frame")
+
+Main.Name = "GojoWindow"
+Main.Size = UDim2.fromOffset(650,460)
+Main.Position = UDim2.new(0.5,-325,0.5,-230)
+
+Main.BackgroundColor3 = C.Background
+Main.BorderSizePixel = 0
+Main.Parent = Gui
+
+Corner(Main,14)
+Stroke(Main,Color3.fromRGB(65,65,80),1)
+
+--==============================================================--
+-- TOP BAR
+--==============================================================--
+
+local TopBar = Instance.new("Frame")
+
+TopBar.Size = UDim2.new(1,0,0,60)
+TopBar.BackgroundTransparency = 1
+TopBar.Parent = Main
+
+Draggable(Main,TopBar)
+
+local Title = Instance.new("TextLabel")
+
+Title.Size = UDim2.new(1,-70,0,30)
+Title.Position = UDim2.fromOffset(18,7)
+
+Title.BackgroundTransparency = 1
+Title.Text = "🔵 GOJO SCRIPT"
+
+Title.TextColor3 = C.White
+Title.TextSize = 20
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+
+Title.Parent = TopBar
+
+local Subtitle = Instance.new("TextLabel")
+
+Subtitle.Size = UDim2.new(1,-70,0,20)
+Subtitle.Position = UDim2.fromOffset(18,35)
+
+Subtitle.BackgroundTransparency = 1
+Subtitle.Text = "Studio Testing • Head Trainer"
+
+Subtitle.TextColor3 = C.Muted
+Subtitle.TextSize = 10
+Subtitle.Font = Enum.Font.Gotham
+Subtitle.TextXAlignment = Enum.TextXAlignment.Left
+
+Subtitle.Parent = TopBar
+
+--==============================================================--
+-- CLOSE / MINIMIZE
+--==============================================================--
+
+local Close = Instance.new("TextButton")
+
+Close.Size = UDim2.fromOffset(36,36)
+Close.Position = UDim2.new(1,-48,0,12)
+
+Close.BackgroundColor3 = C.Card
+Close.BorderSizePixel = 0
+
+Close.Text = "×"
+Close.TextColor3 = C.White
+Close.TextSize = 23
+Close.Font = Enum.Font.GothamBold
+
+Close.AutoButtonColor = false
+Close.Parent = TopBar
+
+Corner(Close,9)
+
+local Mini = Instance.new("TextButton")
+
+Mini.Size = UDim2.fromOffset(64,64)
+Mini.Position = UDim2.new(0.5,-32,0.5,-32)
+
+Mini.BackgroundColor3 = C.Card
+Mini.BorderSizePixel = 0
+
+Mini.Text = "🔵"
+Mini.TextSize = 30
+Mini.Visible = false
+Mini.Parent = Gui
+
+Corner(Mini,32)
+Stroke(Mini,C.Blue,2)
+
+Draggable(Mini,Mini)
+
+Close.MouseButton1Click:Connect(function()
+	Main.Visible = false
+	Mini.Visible = true
+end)
+
+Mini.MouseButton1Click:Connect(function()
+	Mini.Visible = false
+	Main.Visible = true
+end)
+
+--==============================================================--
+-- SIDEBAR
+--==============================================================--
+
+local Sidebar = Instance.new("Frame")
+
+Sidebar.Size = UDim2.fromOffset(160,400)
+Sidebar.Position = UDim2.fromOffset(0,60)
+
+Sidebar.BackgroundColor3 = C.Sidebar
+Sidebar.BorderSizePixel = 0
+Sidebar.Parent = Main
+
+--==============================================================--
+-- CONTENT
+--==============================================================--
+
+local Content = Instance.new("Frame")
+
+Content.Size = UDim2.new(1,-160,1,-60)
+Content.Position = UDim2.fromOffset(160,60)
+
+Content.BackgroundTransparency = 1
+Content.Parent = Main
+
+local PageTitle = Instance.new("TextLabel")
+
+PageTitle.Size = UDim2.new(1,-30,0,32)
+PageTitle.Position = UDim2.fromOffset(15,7)
+
+PageTitle.BackgroundTransparency = 1
+PageTitle.Text = "Home"
+
+PageTitle.TextColor3 = C.White
+PageTitle.TextSize = 19
+PageTitle.Font = Enum.Font.GothamBold
+PageTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+PageTitle.Parent = Content
+
+local PageContainer = Instance.new("Frame")
+
+PageContainer.Size = UDim2.new(1,-25,1,-50)
+PageContainer.Position = UDim2.fromOffset(12,47)
+
+PageContainer.BackgroundTransparency = 1
+PageContainer.Parent = Content
+
+--==============================================================--
+-- PAGES
+--==============================================================--
+
+local Pages = {}
+
+local function CreatePage(name)
+
+	local page = Instance.new("ScrollingFrame")
+
+	page.Name = name
+	page.Size = UDim2.fromScale(1,1)
+
+	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+
+	page.ScrollBarThickness = 5
+	page.ScrollBarImageColor3 = C.Blue
+
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	page.CanvasSize = UDim2.new()
+
+	page.Visible = false
+	page.Parent = PageContainer
+
+	local padding = Instance.new("UIPadding")
+
+	padding.PaddingLeft = UDim.new(0,2)
+	padding.PaddingRight = UDim.new(0,5)
+	padding.PaddingBottom = UDim.new(0,20)
+
+	padding.Parent = page
+
+	local layout = Instance.new("UIListLayout")
+
+	layout.Padding = UDim.new(0,8)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = page
+
+	Pages[name] = page
+
+	return page
+end
+
+local HomePage = CreatePage("Home")
+local MovementPage = CreatePage("Movement")
+local DebugPage = CreatePage("Debug")
+local AimPage = CreatePage("Aim")
+local ProfilePage = CreatePage("Profile")
+local SettingsPage = CreatePage("Settings")
+local PerformancePage = CreatePage("Performance")
+
+HomePage.Visible = true
+
+--==============================================================--
+-- UI COMPONENTS
+--==============================================================--
+
+local function Section(parent,text)
+
+	local label = Instance.new("TextLabel")
+
+	label.Size = UDim2.new(1,-5,0,25)
+	label.BackgroundTransparency = 1
+
+	label.Text = text
+	label.TextColor3 = C.Blue
+	label.TextSize = 11
+	label.Font = Enum.Font.GothamBold
+	label.TextXAlignment = Enum.TextXAlignment.Left
+
+	label.Parent = parent
+
+	return label
+end
+
+local function Button(parent,text,callback)
+
+	local button = Instance.new("TextButton")
+
+	button.Size = UDim2.new(1,-5,0,43)
+
+	button.BackgroundColor3 = C.Card
+	button.BorderSizePixel = 0
+
+	button.Text = text
+	button.TextColor3 = C.White
+	button.TextSize = 12
+	button.Font = Enum.Font.GothamMedium
+
+	button.TextXAlignment = Enum.TextXAlignment.Left
+	button.AutoButtonColor = false
+	button.Parent = parent
+
+	Corner(button,9)
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0,14)
+	padding.Parent = button
+
+	button.MouseEnter:Connect(function()
+
+		TweenService:Create(
+			button,
+			TweenInfo.new(.1),
+			{BackgroundColor3 = C.Hover}
+		):Play()
+
+	end)
+
+	button.MouseLeave:Connect(function()
+
+		TweenService:Create(
+			button,
+			TweenInfo.new(.1),
+			{BackgroundColor3 = C.Card}
+		):Play()
+
+	end)
+
+	button.MouseButton1Click:Connect(callback)
+
+	return button
+end
+
+local function Toggle(parent,text,initial,callback)
+
+	local holder = Instance.new("Frame")
+
+	holder.Size = UDim2.new(1,-5,0,48)
+	holder.BackgroundColor3 = C.Card
+	holder.BorderSizePixel = 0
+	holder.Parent = parent
+
+	Corner(holder,9)
+
+	local label = Instance.new("TextLabel")
+
+	label.Size = UDim2.new(1,-80,1,0)
+	label.Position = UDim2.fromOffset(14,0)
+
+	label.BackgroundTransparency = 1
+	label.Text = text
+
+	label.TextColor3 = C.White
+	label.TextSize = 12
+	label.Font = Enum.Font.GothamMedium
+	label.TextXAlignment = Enum.TextXAlignment.Left
+
+	label.Parent = holder
+
+	local toggle = Instance.new("TextButton")
+
+	toggle.Size = UDim2.fromOffset(46,24)
+	toggle.Position = UDim2.new(1,-60,.5,-12)
+
+	toggle.Text = ""
+	toggle.BorderSizePixel = 0
+	toggle.AutoButtonColor = false
+	toggle.Parent = holder
+
+	Corner(toggle,20)
+
+	local knob = Instance.new("Frame")
+
+	knob.Size = UDim2.fromOffset(18,18)
+	knob.BorderSizePixel = 0
+	knob.Parent = toggle
+
+	Corner(knob,20)
+
+	local state = initial
+
+	local function Update()
+
+		if state then
+
+			toggle.BackgroundColor3 = C.Blue
+			knob.BackgroundColor3 = C.White
+			knob.Position = UDim2.fromOffset(25,3)
+
+		else
+
+			toggle.BackgroundColor3 =
+				Color3.fromRGB(55,55,65)
+
+			knob.BackgroundColor3 = C.Muted
+			knob.Position = UDim2.fromOffset(3,3)
+
+		end
+	end
+
+	Update()
+
+	toggle.MouseButton1Click:Connect(function()
+
+		state = not state
+		Update()
+		callback(state)
+
+	end)
+
+	return holder
+end
+
+--==============================================================--
+-- HOME
+--==============================================================--
+
+Section(HomePage,"WELCOME")
+
+local Welcome = Instance.new("Frame")
+
+Welcome.Size = UDim2.new(1,-5,0,140)
+Welcome.BackgroundColor3 = C.Card
+Welcome.BorderSizePixel = 0
+Welcome.Parent = HomePage
+
+Corner(Welcome,10)
+
+local WelcomeText = Instance.new("TextLabel")
+
+WelcomeText.Size = UDim2.new(1,-28,1,-20)
+WelcomeText.Position = UDim2.fromOffset(14,10)
+
+WelcomeText.BackgroundTransparency = 1
+
+WelcomeText.Text =
+	"🔵 Hello, "..LocalPlayer.DisplayName.."!\n\n"
+	.."GOJO STUDIO TESTING SYSTEM\n\n"
+	.."User ID: "..tostring(LocalPlayer.UserId)
+
+WelcomeText.TextColor3 = C.White
+WelcomeText.TextSize = 13
+WelcomeText.Font = Enum.Font.GothamMedium
+WelcomeText.TextXAlignment = Enum.TextXAlignment.Left
+WelcomeText.TextYAlignment = Enum.TextYAlignment.Top
+
+WelcomeText.Parent = Welcome
+
+--==============================================================--
+-- MOVEMENT
+--==============================================================--
+
+Section(MovementPage,"⚡ MOVEMENT TESTING")
+
+Toggle(
+	MovementPage,
+	"⚡ Speed Boost",
+	false,
+	function(value)
+
+		SpeedEnabled = value
+
+		if Humanoid then
+			Humanoid.WalkSpeed =
+				value and BOOST_SPEED or NORMAL_SPEED
+		end
+	end
+)
+
+Toggle(
+	MovementPage,
+	"🦘 High Jump",
+	false,
+	function(value)
+
+		JumpEnabled = value
+
+		if Humanoid then
+			Humanoid.UseJumpPower = true
+			Humanoid.JumpPower =
+				value and BOOST_JUMP or NORMAL_JUMP
+		end
+	end
+)
+
+Button(
+	MovementPage,
+	"🔄 Reset Movement",
+	function()
+
+		SpeedEnabled = false
+		JumpEnabled = false
+
+		if Humanoid then
+			Humanoid.WalkSpeed = NORMAL_SPEED
+			Humanoid.JumpPower = NORMAL_JUMP
+		end
+	end
+)
+
+--==============================================================--
+-- DEBUG HITBOXES
+--==============================================================--
+
+Section(
+	DebugPage,
+	"📦 PLAYER + NPC DEBUG HITBOXES"
+)
+
+local DebugFolder = Instance.new("Folder")
+DebugFolder.Name = "GojoDebugHitboxes"
+DebugFolder.Parent = Workspace
+
+local function ClearHitboxes()
+
+	for _,object in ipairs(DebugFolder:GetChildren()) do
+		object:Destroy()
+	end
+end
+
+local function AddHitbox(part,color)
+
+	if not part or not part:IsA("BasePart") then
+		return
+	end
+
+	local box = Instance.new("BoxHandleAdornment")
+
+	box.Name = "GojoDebugBox"
+	box.Adornee = part
+	box.Size = part.Size + Vector3.new(1,1,1)
+
+	box.AlwaysOnTop = true
+	box.ZIndex = 5
+	box.Transparency = .65
+	box.Color3 = color
+
+	box.Parent = DebugFolder
+end
+
+local function RefreshHitboxes()
+
+	ClearHitboxes()
+
+	if PlayerHitboxes then
+
+		for _,player in ipairs(Players:GetPlayers()) do
+
+			if player ~= LocalPlayer then
+
+				local char = player.Character
+
+				if char then
+
+					local root =
+						char:FindFirstChild("HumanoidRootPart")
+
+					local hum =
+						char:FindFirstChildOfClass("Humanoid")
+
+					if root and hum and hum.Health > 0 then
+						AddHitbox(root,C.Blue)
+					end
+				end
+			end
+		end
+	end
+
+	if NPCHitboxes then
+
+		for _,model in ipairs(Workspace:GetDescendants()) do
+
+			if model:IsA("Model")
+				and model ~= Character
+				and not Players:GetPlayerFromCharacter(model) then
+
+				local hum =
+					model:FindFirstChildOfClass("Humanoid")
+
+				local root =
+					model:FindFirstChild("HumanoidRootPart")
+
+				if hum and root and hum.Health > 0 then
+					AddHitbox(root,C.Orange)
+				end
+			end
+		end
+	end
+end
+
+Toggle(
+	DebugPage,
+	"👥 Player Hitboxes",
+	true,
+	function(value)
+
+		PlayerHitboxes = value
+		RefreshHitboxes()
+
+	end
+)
+
+Toggle(
+	DebugPage,
+	"🤖 NPC Hitboxes",
+	true,
+	function(value)
+
+		NPCHitboxes = value
+		RefreshHitboxes()
+
+	end
+)
+
+Button(
+	DebugPage,
+	"🔄 Refresh Hitboxes",
+	RefreshHitboxes
+)
+
+Button(
+	DebugPage,
+	"🧹 Clear Hitboxes",
+	ClearHitboxes
+)
+
+--==============================================================--
+-- AIM TRAINER
+--==============================================================--
+
+Section(
+	AimPage,
+	"🎯 HEAD TARGET TRAINER"
+)
+
+local StudioNotice = Instance.new("TextLabel")
+
+StudioNotice.Size = UDim2.new(1,-5,0,45)
+
+StudioNotice.BackgroundColor3 =
+	STUDIO_ONLY and C.Card or Color3.fromRGB(65,35,35)
+
+StudioNotice.BorderSizePixel = 0
+
+StudioNotice.Text =
+	STUDIO_ONLY
+	and "🧪 Studio testing mode enabled."
+	or "🔒 Studio testing mode required."
+
+StudioNotice.TextColor3 =
+	STUDIO_ONLY and C.Green or C.Red
+
+StudioNotice.TextSize = 11
+StudioNotice.Font = Enum.Font.GothamBold
+StudioNotice.TextXAlignment = Enum.TextXAlignment.Left
+
+StudioNotice.Parent = AimPage
+
+Corner(StudioNotice,9)
+
+local NoticePadding = Instance.new("UIPadding")
+NoticePadding.PaddingLeft = UDim.new(0,14)
+NoticePadding.Parent = StudioNotice
+
+Toggle(
+	AimPage,
+	"🎯 Enable Head Trainer",
+	false,
+	function(value)
+
+		if not STUDIO_ONLY then
+			AimEnabled = false
+			return
+		end
+
+		AimEnabled = value
+
+		if not value then
+			CurrentTarget = nil
+		end
+	end
+)
+
+Toggle(
+	AimPage,
+	"👥 Target Players",
+	true,
+	function(value)
+
+		TargetPlayers = value
+
+	end
+)
+
+Toggle(
+	AimPage,
+	"🤖 Target NPCs",
+	true,
+	function(value)
+
+		TargetNPCs = value
+
+	end
+)
+
+--==============================================================--
+-- TEAM CHECK
+--==============================================================--
+
+Section(
+	AimPage,
+	"🟢 TEAM CHECK"
+)
+
+Toggle(
+	AimPage,
+	"🟢 Ignore Teammates",
+	true,
+	function(value)
+
+		TeamCheck = value
+
+	end
+)
+
+local TeamInfo = Instance.new("TextLabel")
+
+TeamInfo.Size = UDim2.new(1,-5,0,50)
+
+TeamInfo.BackgroundColor3 = C.Card
+TeamInfo.BorderSizePixel = 0
+
+TeamInfo.Text =
+	"Team Check ON:\n"
+	.."Players on your team are ignored."
+
+TeamInfo.TextColor3 = C.Muted
+TeamInfo.TextSize = 11
+TeamInfo.Font = Enum.Font.GothamMedium
+
+TeamInfo.TextXAlignment = Enum.TextXAlignment.Left
+
+TeamInfo.Parent = AimPage
+
+Corner(TeamInfo,9)
+
+local TeamPadding = Instance.new("UIPadding")
+TeamPadding.PaddingLeft = UDim.new(0,14)
+TeamPadding.Parent = TeamInfo
+
+--==============================================================--
+-- TRACKING SPEED
+--==============================================================--
+
+Section(
+	AimPage,
+	"⚡ TRACKING SPEED"
+)
+
+local SpeedLabel = Instance.new("TextLabel")
+
+SpeedLabel.Size = UDim2.new(1,-5,0,38)
+
+SpeedLabel.BackgroundColor3 = C.Card
+SpeedLabel.BorderSizePixel = 0
+
+SpeedLabel.Text =
+	"Tracking Mode: "..AimMode
+
+SpeedLabel.TextColor3 = C.White
+SpeedLabel.TextSize = 12
+SpeedLabel.Font = Enum.Font.GothamBold
+SpeedLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+SpeedLabel.Parent = AimPage
+
+Corner(SpeedLabel,9)
+
+local SpeedPadding = Instance.new("UIPadding")
+SpeedPadding.PaddingLeft = UDim.new(0,14)
+SpeedPadding.Parent = SpeedLabel
+
+local function SetAimMode(mode)
+
+	AimMode = mode
+	SpeedLabel.Text = "Tracking Mode: "..mode
+
+end
+
+Button(
+	AimPage,
+	"⚡ FAST — Instant",
+	function()
+		SetAimMode("Fast")
+	end
+)
+
+Button(
+	AimPage,
+	"🟡 MEDIUM — Smooth",
+	function()
+		SetAimMode("Medium")
+	end
+)
+
+Button(
+	AimPage,
+	"🐢 SLOW — Training",
+	function()
+		SetAimMode("Slow")
+	end
+)
+
+--==============================================================--
+-- FOV
+--==============================================================--
+
+Section(AimPage,"🔭 FOV")
+
+local FOVLabel = Instance.new("TextLabel")
+
+FOVLabel.Size = UDim2.new(1,-5,0,40)
+
+FOVLabel.BackgroundColor3 = C.Card
+FOVLabel.BorderSizePixel = 0
+
+FOVLabel.Text = "FOV: 120"
+
+FOVLabel.TextColor3 = C.White
+FOVLabel.TextSize = 13
+FOVLabel.Font = Enum.Font.GothamBold
+FOVLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+FOVLabel.Parent = AimPage
+
+Corner(FOVLabel,9)
+
+local FOVPadding = Instance.new("UIPadding")
+FOVPadding.PaddingLeft = UDim.new(0,14)
+FOVPadding.Parent = FOVLabel
+
+Button(
+	AimPage,
+	"🔽 FOV - 10",
+	function()
+
+		FOV = math.clamp(
+			FOV - 10,
+			MIN_FOV,
+			MAX_FOV
+		)
+
+		FOVLabel.Text = "FOV: "..tostring(FOV)
+
+	end
+)
+
+Button(
+	AimPage,
+	"🔼 FOV + 10",
+	function()
+
+		FOV = math.clamp(
+			FOV + 1
